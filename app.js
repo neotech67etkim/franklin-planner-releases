@@ -810,6 +810,7 @@ $("compass-view").addEventListener("change", (e) => {
 
 // ---------- recurring ----------
 function describeRule(r) {
+  if (r.monthDay > 0) return r.monthDay === 32 ? "매월 말일" : `매월 ${r.monthDay}일`;
   const days = [...(r.days || [])].sort();
   if (r.weekly) return `매주 ${ISO_DAY[days[0]] || ""}요일`;
   if (days.length === 7) return "매일";
@@ -829,23 +830,29 @@ function renderRecurring() {
 }
 function recurringForm(r) {
   const days = r ? [...r.days].sort() : [];
-  const repeat = !r ? "daily" : r.weekly ? "weekly" : days.length === 7 ? "daily" : days.join() === "1,2,3,4,5" ? "weekdays" : "custom";
+  const repeat = !r ? "daily" : r.monthDay > 0 ? "monthly" : r.weekly ? "weekly" : days.length === 7 ? "daily" : days.join() === "1,2,3,4,5" ? "weekdays" : "custom";
   const dayOptions = WEEK_ORDER.map((d) => [d, ISO_DAY[d]]);
   openForm(r ? "반복 업무 수정" : "반복 업무 추가", [
     { name: "text", label: "할 일", value: r?.text, required: true },
     { name: "p", label: "우선순위", type: "chips", value: r?.p || "A", options: [["A", "A"], ["B", "B"], ["C", "C"]] },
-    { name: "repeat", label: "반복", type: "chips", value: repeat, options: [["daily", "매일"], ["weekdays", "평일"], ["weekly", "매주 (요일 하나)"], ["custom", "요일 지정"]] },
+    { name: "repeat", label: "반복", type: "chips", value: repeat, options: [["daily", "매일"], ["weekdays", "평일"], ["weekly", "매주 (요일 하나)"], ["monthly", "매월"], ["custom", "요일 지정"]] },
+    { name: "monthDay", label: "매월일 때 날짜", type: "select", value: r?.monthDay > 0 ? r.monthDay : new Date().getDate(),
+      options: [...Array.from({ length: 31 }, (_, i) => [i + 1, `${i + 1}일`]), [32, "말일"]] },
     { name: "days", label: "요일 (매주: 첫 번째 고른 요일 / 요일 지정: 여러 개)", type: "multichips", value: r ? days : [1], options: dayOptions },
-  ], ({ text, p, repeat: rep, days: picked }) => {
+  ], ({ text, p, repeat: rep, days: picked, monthDay }) => {
     if (!text.trim()) return false;
     const chosen = (picked || []).map(Number);
     let ruleDays;
     if (rep === "daily") ruleDays = [1, 2, 3, 4, 5, 6, 7];
     else if (rep === "weekdays") ruleDays = [1, 2, 3, 4, 5];
     else if (rep === "weekly") ruleDays = chosen.length ? [WEEK_ORDER.find((d) => chosen.includes(d))] : [1];
+    else if (rep === "monthly") ruleDays = [1, 2, 3, 4, 5, 6, 7];
     else ruleDays = chosen;
     if (!ruleDays.length) { alert("요일을 하나 이상 고르세요."); return false; }
-    const fields = { text: text.trim(), p: p || "A", weekly: rep === "weekly", days: ruleDays };
+    const fields = {
+      text: text.trim(), p: p || "A", weekly: rep === "weekly", days: ruleDays,
+      monthDay: rep === "monthly" ? Number(monthDay) || 1 : 0,
+    };
     updateMeta((m) => {
       if (r) Object.assign(m.recurring.find((x) => x.id === r.id), fields);
       else m.recurring.push({ id: newId(), ...fields, active: true });
