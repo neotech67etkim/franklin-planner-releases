@@ -49,6 +49,7 @@ const state = {
   tab: "day",
   editingNote: false,
   showClosed: false,
+  routineWeekend: false,
   nbOnlyOpen: false,
   unsubs: [],
   family: null, // { id, members, names }
@@ -73,7 +74,7 @@ let idSeq = 0;
 function newId() { return Date.now() * 1000 + (idSeq++ % 1000); }
 
 // ---------- data ----------
-function emptyDay() { return { tasks: [], appointments: [], note: "", reflection: { good: "", improve: "", tomorrow: "" } }; }
+function emptyDay() { return { tasks: [], appointments: [], note: "", reflection: { good: "", improve: "", tomorrow: "" }, routine: [] }; }
 function getDay(date) {
   const d = state.days.get(date);
   const base = emptyDay();
@@ -250,6 +251,7 @@ function renderDay() {
 
   renderWeekGoals();
   renderFamilyToday(date);
+  renderRoutineToday(date, day);
 
   if (!state.editingNote) $("note-view").innerHTML = noteHtml(day.note);
   $("note-view").hidden = state.editingNote;
@@ -500,7 +502,7 @@ $("nb-list").addEventListener("change", (e) => {
 
 // ---------- shared part (meta): mission, values, roles, goals, weekly goals, month notes, recurring ----------
 function getMeta() {
-  const base = { mission: "", values: [], roles: [], goals: [], weeklyGoals: [], monthNotes: {}, recurring: [] };
+  const base = { mission: "", values: [], roles: [], goals: [], weeklyGoals: [], monthNotes: {}, recurring: [], routines: [] };
   return { ...base, ...JSON.parse(JSON.stringify(state.meta || {})) };
 }
 let metaTimer = null;
@@ -578,6 +580,7 @@ function renderWeek() {
       <div class="dn ${cls}">${DOW[i]}</div><div class="dd">${parse(date).getDate()}</div>
       <div class="stat">${open + done ? `${done}/${open + done}` : ""}</div>
       <div class="ap">${d.appointments.length ? `일정 ${d.appointments.length}` : ""}</div>
+      <div class="rt">${routineStat(date, d)}</div>
       <div class="fm">${famCount(date) ? `가족 ${famCount(date)}` : ""}</div></div>`;
   }).join("");
   const weekFam = state.family ? state.familyItems.filter((i) => i.type === "event" && i.date >= ws && i.date <= addDays(ws, 6))
@@ -602,6 +605,15 @@ $("week-prev").onclick = () => { state.week = addDays(state.week, -7); renderWee
 $("week-next").onclick = () => { state.week = addDays(state.week, 7); renderWeek(); };
 $("week-this").onclick = () => { state.week = weekStart(iso(new Date())); renderWeek(); };
 $("day-view").addEventListener("click", (e) => { if (e.target.dataset.goto) showTab(e.target.dataset.goto); });
+$("routine-today").addEventListener("change", (e) => {
+  const id = Number(e.target.dataset.rt);
+  if (!id) return;
+  updateDay((day) => {
+    const set = new Set(day.routine || []);
+    if (e.target.checked) set.add(id); else set.delete(id);
+    day.routine = [...set];
+  });
+});
 $("week-strip").addEventListener("click", (e) => { const go = e.target.closest("[data-go]")?.dataset.go; if (go) goTo(go); });
 $("week-view").addEventListener("click", (e) => {
   if (e.target.dataset.goto) { e.preventDefault(); showTab(e.target.dataset.goto); return; }
@@ -806,6 +818,7 @@ function describeRule(r) {
   return WEEK_ORDER.filter((d) => days.includes(d)).map((d) => ISO_DAY[d]).join("·");
 }
 function renderRecurring() {
+  renderRoutineManage();
   const rules = getMeta().recurring;
   $("recurring-list").innerHTML = rules.map((r) => `<div class="row ${r.active ? "" : "done"}" data-rcid="${r.id}">
     <input type="checkbox" class="switch" data-act="rc-active" ${r.active ? "checked" : ""} title="켜기/일시중지">
@@ -1030,3 +1043,95 @@ function planTask(text, goalId) {
     toast(`${label(date)} ${p || "B"} 할 일로 추가했습니다`);
   });
 }
+
+// ---------- daily routine ----------
+const DAYS_LABEL = { weekday: "평일", weekend: "주말", all: "매일" };
+function routinesOn(date) {
+  const weekend = [0, 6].includes(parse(date).getDay());
+  return (state.meta?.routines || []).filter((r) => r.active !== false && (r.days === "all" || r.days === (weekend ? "weekend" : "weekday")));
+}
+function routineStat(date, day) {
+  const items = routinesOn(date);
+  if (!items.length || date > iso(new Date())) return "";
+  const done = new Set(day.routine || []);
+  return `루틴 ${items.filter((r) => done.has(r.id)).length}/${items.length}`;
+}
+function renderRoutineToday(date, day) {
+  const all = state.meta?.routines || [];
+  const items = routinesOn(date);
+  const done = new Set(day.routine || []);
+  if (!all.length) {
+    $("routine-today").innerHTML = `<p class="hint">매일 체크할 업무·개인 습관을 <a href="#" data-goto="recurring">등록</a>해 보세요.</p>`;
+    return;
+  }
+  const weekend = [0, 6].includes(parse(date).getDay());
+  const group = (work, name) => {
+    const list = items.filter((r) => !!r.work === work);
+    if (!list.length) return "";
+    return `<div class="wg-area">${name} ${list.filter((r) => done.has(r.id)).length}/${list.length}</div>` +
+      list.map((r) => `<label class="wg ${done.has(r.id) ? "done" : ""}"><input type="checkbox" data-rt="${r.id}" ${done.has(r.id) ? "checked" : ""}><span>${esc(r.text)}</span></label>`).join("");
+  };
+  $("routine-today").innerHTML = (group(true, "업무") + group(false, "개인")) ||
+    `<p class="hint">${weekend ? "주말" : "평일"} 루틴이 없습니다.</p>`;
+}
+function renderRoutineManage() {
+  const weekend = state.routineWeekend;
+  $("rt-weekday").classList.toggle("active", !weekend);
+  $("rt-weekend").classList.toggle("active", weekend);
+  const shown = getMeta().routines.filter((r) => r.days === "all" || r.days === (weekend ? "weekend" : "weekday"));
+  $("routine-manage").innerHTML = [[true, "업무"], [false, "개인"]].map(([work, name]) => {
+    const list = shown.filter((r) => !!r.work === work);
+    return `<div class="area" data-work="${work}"><h3>${name}</h3>
+      ${list.map((r) => `<div class="row ${r.active === false ? "done" : ""}" data-rid2="${r.id}">
+        <div class="grow"><span>${esc(r.text)}</span><small>${DAYS_LABEL[r.days] || "매일"}${r.active === false ? " · 쉬는 중" : ""}</small></div>
+        <div class="actions"><button class="icon" data-act="rt-up" title="위로">▲</button><button class="icon" data-act="rt-down" title="아래로">▼</button>
+        <button class="icon" data-act="rt-edit" title="수정">✎</button></div></div>`).join("") ||
+        `<p class="hint">${work ? "예) 메일·결재 확인, 일일 공정 점검" : "예) 운동 30분, 독서 20쪽, 영양제"}</p>`}
+      <form class="addrow" data-act="rt-add"><input placeholder="${name} 루틴 추가 (${weekend ? "주말" : "평일"}, Enter)" autocomplete="off"></form></div>`;
+  }).join("");
+}
+$("rt-weekday").onclick = () => { state.routineWeekend = false; renderRoutineManage(); };
+$("rt-weekend").onclick = () => { state.routineWeekend = true; renderRoutineManage(); };
+$("routine-manage").addEventListener("submit", (e) => {
+  if (e.target.dataset.act !== "rt-add") return;
+  e.preventDefault();
+  const text = e.target.querySelector("input").value.trim();
+  if (!text) return;
+  const work = e.target.closest("[data-work]").dataset.work === "true";
+  updateMeta((m) => { m.routines.push({ id: newId(), text, work, days: state.routineWeekend ? "weekend" : "weekday", active: true }); });
+  $("routine-manage").querySelector(`[data-work="${work}"] input`)?.focus();
+});
+$("routine-manage").addEventListener("click", (e) => {
+  const act = e.target.dataset.act;
+  const row = e.target.closest("[data-rid2]");
+  if (!act || !row) return;
+  const id = Number(row.dataset.rid2);
+  if (act === "rt-up" || act === "rt-down") {
+    updateMeta((m) => {
+      const i = m.routines.findIndex((r) => r.id === id);
+      if (i < 0) return;
+      const same = (r) => !!r.work === !!m.routines[i].work;
+      let j = i;
+      do { j += act === "rt-up" ? -1 : 1; } while (j >= 0 && j < m.routines.length && !same(m.routines[j]));
+      if (j >= 0 && j < m.routines.length) [m.routines[i], m.routines[j]] = [m.routines[j], m.routines[i]];
+    });
+  }
+  if (act === "rt-edit") {
+    const r = getMeta().routines.find((x) => x.id === id);
+    if (!r) return;
+    openForm("루틴 수정", [
+      { name: "text", label: "내용", value: r.text, required: true },
+      { name: "work", label: "영역", type: "chips", value: r.work ? "work" : "personal", options: [["work", "업무"], ["personal", "개인"]] },
+      { name: "days", label: "언제", type: "chips", value: r.days || "all", options: [["weekday", "평일"], ["weekend", "주말"], ["all", "매일"]] },
+      { name: "active", label: "사용", type: "chips", value: r.active === false ? "off" : "on", options: [["on", "사용"], ["off", "쉬기"]] },
+    ], ({ text, work, days, active }) => {
+      if (!text.trim()) return false;
+      updateMeta((m) => Object.assign(m.routines.find((x) => x.id === id), {
+        text: text.trim(), work: work === "work", days: days || "all", active: active !== "off",
+      }));
+    }, () => {
+      if (!confirm("이 루틴을 삭제할까요?")) return false;
+      updateMeta((m) => { m.routines = m.routines.filter((x) => x.id !== id); });
+    });
+  }
+});
