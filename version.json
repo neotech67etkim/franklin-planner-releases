@@ -1,5 +1,5 @@
 {
-  "versionCode": 16,
+  "versionCode": 17,
   "url": "https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk",
-  "notes": "완료한 일은 할 일 목록에서 빼고 '완료한 일'에 따로 모아 보기, 위젯은 남은 일만 표시"
+  "notes": "데일리 루틴: 평일·주말, 업무·개인으로 나눈 매일 체크리스트"
 }
