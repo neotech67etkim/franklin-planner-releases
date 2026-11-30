@@ -1,5 +1,5 @@
 {
-  "versionCode": 18,
+  "versionCode": 19,
   "url": "https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk",
-  "notes": "PC에서 바꾼 설정(루틴·목표 등)이 폰에 반영되지 않던 동기화 문제 수정"
+  "notes": "반복 업무에 '매월' 추가 (1~31일 또는 말일)"
 }
