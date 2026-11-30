@@ -1,5 +1,5 @@
 {
-  "versionCode": 17,
+  "versionCode": 18,
   "url": "https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk",
-  "notes": "데일리 루틴: 평일·주말, 업무·개인으로 나눈 매일 체크리스트"
+  "notes": "PC에서 바꾼 설정(루틴·목표 등)이 폰에 반영되지 않던 동기화 문제 수정"
 }
