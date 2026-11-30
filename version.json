@@ -1,5 +1,5 @@
 {
-  "versionCode": 19,
+  "versionCode": 21,
   "url": "https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk",
-  "notes": "반복 업무에 '매월' 추가 (1~31일 또는 말일)"
+  "notes": "AI 비서 추가 (✨): 기록·할 일·사진 요약과 검색, 말로 일정·할 일·가족 일정 추가. ⚙에서 Anthropic API 키 입력"
 }
