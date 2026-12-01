@@ -1684,3 +1684,17 @@ document.addEventListener("click", (e) => {
   if (img?.src) { $("lightbox-img").src = img.src; $("lightbox").hidden = false; }
   if (e.target.closest("#lightbox")) $("lightbox").hidden = true;
 });
+
+// ---------- phone app download ----------
+function openAppDownload() {
+  $("appdl").showModal();
+  // showModal focuses the buttons at the bottom; start reading from the top.
+  $("appdl-close").blur();
+  requestAnimationFrame(() => { $("appdl").scrollTop = 0; });
+  fetch("version.json", { cache: "no-store" }).then((r) => r.json()).then((v) => {
+    $("appdl-version").textContent = `안드로이드(갤럭시) 폰용 · 최신 버전 ${v.versionCode}` + (v.notes ? ` — ${v.notes}` : "");
+  }).catch(() => {});
+}
+$("appdl-open").onclick = openAppDownload;
+$("appdl-open2").onclick = openAppDownload;
+$("appdl-close").onclick = () => $("appdl").close();

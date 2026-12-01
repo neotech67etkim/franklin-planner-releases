@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>프랭클린 플래너</title>
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
   <header class="topbar">
@@ -19,6 +19,7 @@
       <button data-tab="family">가족</button>
       <button data-tab="ai">✨ AI 비서</button>
     </nav>
+    <button class="ghost small appdl-btn" id="appdl-open" title="안드로이드 폰 앱 받기">📱 앱 다운로드</button>
     <div class="account" id="account"></div>
   </header>
 
@@ -28,6 +29,7 @@
       <p>폰 앱에서 쓰던 할 일, 일정, 기록, 하루 반성을 PC에서 보고 정리합니다.</p>
       <p class="muted">폰 앱의 ⋮ → PC 동기화에서 로그인한 구글 계정과 같은 계정으로 로그인하세요.</p>
       <button id="signin" class="primary">구글로 로그인</button>
+      <p><button class="ghost small" id="appdl-open2">📱 폰 앱 다운로드 (안드로이드)</button></p>
       <p id="login-error" class="error"></p>
     </div>
   </main>
@@ -312,6 +314,52 @@
     </section>
   </main>
 
+  <dialog id="appdl" class="appdl">
+    <h3>📱 프랭클린 플래너 앱 받기</h3>
+    <p class="hint" id="appdl-version">안드로이드(갤럭시) 폰용</p>
+    <div class="appdl-body">
+      <img src="app-qr.svg" alt="앱 다운로드 QR 코드" width="160" height="160">
+      <div>
+        <p><b>폰 카메라로 QR 코드를 비추세요.</b> 폰에서 이 사이트를 열었다면 아래 「앱 파일 내려받기」를 누르면 됩니다.</p>
+        <p class="hint">갤럭시는 처음 설치할 때와 업데이트할 때 아래 보안 기능이 설치를 막습니다. 설치 전에 한 번 꺼 주세요.</p>
+      </div>
+    </div>
+    <div class="appdl-steps">
+      <section>
+        <h4>① 자동 차단기(보안 모드) 끄기</h4>
+        <ol>
+          <li>폰 <b>설정</b> 앱을 엽니다.</li>
+          <li><b>보안 및 개인정보 보호</b> → <b>자동 차단기</b>를 누릅니다.</li>
+          <li>스위치를 <b>끔</b>으로 바꿉니다.</li>
+        </ol>
+        <p class="hint">설정 맨 위 검색(🔍)에 "자동 차단기"를 입력하면 바로 찾을 수 있습니다.</p>
+      </section>
+      <section>
+        <h4>② Google Play 프로텍트 검사 끄기</h4>
+        <ol>
+          <li><b>Play 스토어</b> 앱을 엽니다.</li>
+          <li>오른쪽 위 <b>내 프로필 사진</b> → <b>Play 프로텍트</b>를 누릅니다.</li>
+          <li>오른쪽 위 <b>⚙ 설정</b> → <b>Play 프로텍트로 앱 검사</b>를 끕니다.</li>
+        </ol>
+        <p class="hint">끄지 않았는데 설치 중 "차단됨" 창이 뜨면 <b>세부정보 더보기 → 무시하고 설치</b>를 누르세요.</p>
+      </section>
+      <section>
+        <h4>③ 내려받은 파일 설치</h4>
+        <ol>
+          <li>알림창이나 <b>내 파일 → 다운로드</b>에서 <b>FranklinPlanner.apk</b>를 누릅니다.</li>
+          <li>"출처를 알 수 없는 앱" 안내가 나오면 <b>설정 → 이 출처 허용</b>을 켜고 뒤로 돌아와 <b>설치</b>를 누릅니다.</li>
+          <li>앱을 열고 ⋮ → <b>PC 동기화</b>에서 같은 구글 계정으로 로그인하면 이 화면과 연결됩니다.</li>
+        </ol>
+      </section>
+      <p class="hint">설치가 끝나면 ①, ②를 다시 켜 두셔도 됩니다. 다음 업데이트 때만 잠깐 끄면 됩니다. 기존 기록은 업데이트해도 그대로 남습니다.</p>
+    </div>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="ghost" id="appdl-close">닫기</button>
+      <a class="primary btnlink" href="FranklinPlanner.apk" download>앱 파일 내려받기 (APK)</a>
+    </div>
+  </dialog>
+
   <dialog id="modal">
     <form method="dialog" id="modal-form">
       <h3 id="modal-title"></h3>
@@ -325,6 +373,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=22"></script>
 </body>
 </html>

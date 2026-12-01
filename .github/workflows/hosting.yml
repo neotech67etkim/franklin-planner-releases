@@ -8,6 +8,10 @@ on:
       - app.js
       - style.css
       - firebase.json
+      - anthropic-sdk.js
+      - app-qr.svg
+      - FranklinPlanner.apk
+      - version.json
       - .github/workflows/hosting.yml
   workflow_dispatch:
 
@@ -54,7 +58,7 @@ jobs:
 
       # Only the web planner's own files are published.
       - name: Collect site files
-        run: mkdir public && cp index.html app.js style.css anthropic-sdk.js public/
+        run: mkdir public && cp index.html app.js style.css anthropic-sdk.js app-qr.svg FranklinPlanner.apk version.json public/
 
       - name: Deploy
         run: npx --yes firebase-tools@13 deploy --only hosting --project franklin-planner-b419a --non-interactive
