@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>프랭클린 플래너</title>
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <header class="topbar">
@@ -228,7 +228,7 @@
   <main id="family-view" class="page" hidden>
     <section class="card narrow" id="family-connect" hidden>
       <h2>가족과 함께 쓰기</h2>
-      <p>각자의 플래너는 그대로 두고, 가족 할 일·가족 일정·장보기 목록만 함께 봅니다.
+      <p>각자의 플래너는 그대로 두고, 가족 할 일·가족 일정·장보기 목록·가족 기록(사진)만 함께 봅니다.
         한 사람이 '가족 만들기'로 코드를 받고, 다른 사람이 그 코드로 참여하면 연결됩니다.</p>
       <label>가족에게 보일 내 이름 (예: 남편, 아내)<input id="fam-name" class="field"></label>
       <p><button id="fam-create" class="primary">가족 만들기 (코드 받기)</button></p>
@@ -275,8 +275,22 @@
           </section>
         </div>
       </div>
+      <section class="card" style="margin-top:18px">
+        <h2>가족 기록</h2>
+        <form id="fam-note-form" class="fam-note-form">
+          <div class="addrow wrap">
+            <input type="date" id="fam-note-date" required>
+            <label class="ghost small filepick">🖼 사진 고르기<input type="file" id="fam-note-files" accept="image/*" multiple hidden></label>
+            <span class="hint" id="fam-note-picked"></span>
+          </div>
+          <textarea id="fam-note-text" rows="3" placeholder="가족과 함께 남길 일 (예: 아이 첫 자전거)"></textarea>
+          <div class="addrow"><span class="hint grow">사진은 가족 모두가 볼 수 있게 줄여서 올라갑니다 (최대 10장).</span><button class="primary small" id="fam-note-send">올리기</button></div>
+        </form>
+        <div id="fam-notes"></div>
+      </section>
     </div>
   </main>
+  <div id="lightbox" class="lightbox" hidden><img id="lightbox-img" alt="사진"></div>
 
   <main id="ai-view" class="page" hidden>
     <section class="card narrow ai-card">
@@ -311,6 +325,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </body>
 </html>

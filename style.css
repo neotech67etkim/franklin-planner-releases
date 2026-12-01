@@ -247,3 +247,17 @@ details.closed[open] summary::before { content: "▾ "; }
 .ai-form button:disabled, #ai-quick button:disabled { opacity: .5; cursor: default; }
 #ai-key-state.error { color: var(--a); }
 .small-print { font-size: 12px; }
+
+/* family records */
+.fam-note-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.fam-note-form textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); resize: vertical; }
+.filepick { display: inline-block; cursor: pointer; }
+.fam-note { border-top: 1px solid var(--line); padding: 12px 0; }
+.fam-note-head { display: flex; align-items: center; gap: 6px; color: var(--brand); }
+.fam-note-head .spacer { flex: 1; }
+.fam-note-text { white-space: pre-wrap; margin: 4px 0 8px; line-height: 1.55; }
+.fam-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+.fam-photos img { width: 140px; height: 140px; object-fit: cover; border-radius: 10px; background: var(--line); cursor: zoom-in; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 100; cursor: zoom-out; }
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: 95vw; max-height: 95vh; border-radius: 6px; }

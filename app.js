@@ -5,7 +5,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
-  getFirestore, collection, doc, onSnapshot, setDoc, getDoc, updateDoc, addDoc, deleteDoc, arrayUnion, arrayRemove,
+  getFirestore, collection, doc, onSnapshot, setDoc, getDoc, updateDoc, addDoc, deleteDoc, arrayUnion, arrayRemove, Bytes,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -951,6 +951,7 @@ function renderFamily() {
   const past = ev.filter((i) => i.date < today).sort((a, b) => (b.date + a.time).localeCompare(a.date + b.time)).slice(0, 10);
   $("fam-events").innerHTML = (upcoming.map((i) => famRow(i, { showDate: true })).join("") || `<p class="hint">다가오는 가족 일정이 없습니다.</p>`) +
     (past.length ? `<h3 class="wg-area">지난 일정</h3>` + past.map((i) => famRow(i, { showDate: true })).join("") : "");
+  renderFamilyNotes();
 }
 function renderFamilyToday(date) {
   const fam = state.family;
@@ -1300,7 +1301,7 @@ function findTask(id) {
   }
   return null;
 }
-const FAM_TYPES = ["task", "event", "shop"];
+const FAM_TYPES = ["task", "event", "shop", "note"];
 
 function aiRunTool(name, input) {
   const str = (k) => String(input[k] ?? "").trim();
@@ -1446,6 +1447,8 @@ function aiDescribeDay(date) {
   }
   const fev = state.familyItems.filter((i) => i.type === "event" && i.date === date).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   if (fev.length) out.push("가족 일정:", ...fev.map((i) => `- ${i.time || "종일"} ${i.text} (담당: ${famWho(i.assignee)})`));
+  const fnotes = state.familyItems.filter((i) => i.type === "note" && i.date === date);
+  if (fnotes.length) out.push("가족 기록:", ...fnotes.map((i) => `- ${famName(i.createdBy)}: ${i.text}${i.photos?.length ? ` (사진 ${i.photos.length}장)` : ""}`));
   if (d.note.trim()) out.push("일일 기록:", d.note.trim());
   const r = d.reflection;
   if (r.good || r.improve || r.tomorrow) out.push(`하루 반성: 잘한 점: ${r.good} / 아쉬운 점: ${r.improve} / 내일을 위해: ${r.tomorrow}`);
@@ -1564,3 +1567,120 @@ $("ai-settings").onclick = () => {
     render();
   });
 };
+
+
+// ---------- family records (text + shared photos) ----------
+// Photos are shrunk to JPEGs under ~900 KB and kept as Firestore documents in
+// families/{id}/photos/{photoId}, the same way the phone app stores them.
+const NOTE_MAX_PHOTOS = 10;
+const PHOTO_MAX_SIDE = 1600;
+const PHOTO_MAX_BYTES = 900000;
+const photoUrls = new Map(); // photoId -> object URL or a pending Promise
+
+function photoUrl(pid) {
+  if (!photoUrls.has(pid)) {
+    photoUrls.set(pid, getDoc(doc(db, "families", familyId, "photos", pid)).then((d) => {
+      const data = d.exists() ? d.data().data : null;
+      if (!data) { photoUrls.delete(pid); return null; }
+      const url = URL.createObjectURL(new Blob([data.toUint8Array()], { type: "image/jpeg" }));
+      photoUrls.set(pid, url);
+      return url;
+    }).catch(() => { photoUrls.delete(pid); return null; }));
+  }
+  return photoUrls.get(pid);
+}
+function fillPhotos(root) {
+  root.querySelectorAll("img[data-pid]").forEach((img) => {
+    const v = photoUrl(img.dataset.pid);
+    if (typeof v === "string") img.src = v;
+    else v.then((url) => { if (url) img.src = url; });
+  });
+}
+
+function renderFamilyNotes() {
+  if (!$("fam-note-date").value) $("fam-note-date").value = iso(new Date());
+  const notes = state.familyItems.filter((i) => i.type === "note")
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  $("fam-notes").innerHTML = notes.map((i) => `<div class="fam-note" data-fid="${i.id}">
+      <div class="fam-note-head"><b>${esc(label(i.date))}</b> · ${esc(famName(i.createdBy))}
+        <span class="spacer"></span><button class="icon" data-fact="del-note" title="삭제">✕</button></div>
+      ${i.text ? `<div class="fam-note-text">${esc(i.text)}</div>` : ""}
+      ${(i.photos || []).length ? `<div class="fam-photos">${i.photos.map((p) => `<img data-pid="${esc(p)}" alt="사진">`).join("")}</div>` : ""}
+    </div>`).join("") || `<p class="hint">가족과 함께 남길 일과 사진을 올려 보세요. 가족 모두에게 보입니다.</p>`;
+  fillPhotos($("fam-notes"));
+}
+
+async function shrinkPhoto(file) {
+  const bmp = await createImageBitmap(file);
+  let side = PHOTO_MAX_SIDE;
+  try {
+    while (side >= 400) {
+      const scale = Math.min(1, side / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * scale);
+      c.height = Math.round(bmp.height * scale);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      for (const q of [0.85, 0.75, 0.65]) {
+        const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", q));
+        if (blob && blob.size <= PHOTO_MAX_BYTES) return new Uint8Array(await blob.arrayBuffer());
+      }
+      side = Math.floor(side * 0.75);
+    }
+    return null;
+  } finally {
+    bmp.close?.();
+  }
+}
+
+$("fam-note-files").onchange = (e) => {
+  const n = e.target.files.length;
+  $("fam-note-picked").textContent = n ? `사진 ${Math.min(n, NOTE_MAX_PHOTOS)}장 선택됨` + (n > NOTE_MAX_PHOTOS ? ` (앞의 ${NOTE_MAX_PHOTOS}장만)` : "") : "";
+};
+$("fam-note-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!familyId) return;
+  const text = $("fam-note-text").value.trim();
+  const files = [...$("fam-note-files").files].slice(0, NOTE_MAX_PHOTOS);
+  const date = $("fam-note-date").value || iso(new Date());
+  if (!text && !files.length) return;
+  const btn = $("fam-note-send");
+  btn.disabled = true;
+  btn.textContent = "올리는 중…";
+  try {
+    const ids = [];
+    for (const f of files) {
+      const bytes = await shrinkPhoto(f).catch(() => null);
+      if (!bytes) { toast(`${f.name}: 사진을 읽지 못했습니다`); continue; }
+      const ref = doc(collection(db, "families", familyId, "photos"));
+      await setDoc(ref, { data: Bytes.fromUint8Array(bytes), createdBy: state.uid, createdAt: Date.now() });
+      photoUrls.set(ref.id, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+      ids.push(ref.id);
+    }
+    if (!text && !ids.length) return;
+    await addDoc(famItemsRef(), {
+      type: "note", text, date, time: "", assignee: "", done: false, doneBy: "", createdBy: state.uid,
+      createdAt: Date.now(), doneAt: 0, photos: ids,
+    });
+    $("fam-note-text").value = "";
+    $("fam-note-files").value = "";
+    $("fam-note-picked").textContent = "";
+    toast("가족 기록을 올렸습니다");
+  } catch (err) {
+    toast("올리지 못했습니다: " + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "올리기";
+  }
+};
+document.addEventListener("click", (e) => {
+  if (e.target.dataset.fact === "del-note") {
+    const id = e.target.closest("[data-fid]")?.dataset.fid;
+    const item = state.familyItems.find((i) => i.id === id);
+    if (!item || !confirm("이 가족 기록을 지울까요? 가족 모두에게서 지워지고 사진도 함께 지워집니다.")) return;
+    (item.photos || []).forEach((p) => deleteDoc(doc(db, "families", familyId, "photos", p)));
+    deleteDoc(doc(db, "families", familyId, "items", id));
+  }
+  const img = e.target.closest(".fam-photos img");
+  if (img?.src) { $("lightbox-img").src = img.src; $("lightbox").hidden = false; }
+  if (e.target.closest("#lightbox")) $("lightbox").hidden = true;
+});
