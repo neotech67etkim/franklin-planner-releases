@@ -36,7 +36,7 @@ const SAW_FULL = [
 ];
 const ISO_DAY = { 1: "월", 2: "화", 3: "수", 4: "목", 5: "금", 6: "토", 7: "일" };
 const WEEK_ORDER = [7, 1, 2, 3, 4, 5, 6];
-const VIEWS = { family: "family-view", day: "day-view", week: "week-view", month: "month-view", notebook: "notebook-view", compass: "compass-view", recurring: "recurring-view" };
+const VIEWS = { family: "family-view", day: "day-view", week: "week-view", month: "month-view", notebook: "notebook-view", compass: "compass-view", recurring: "recurring-view", ai: "ai-view" };
 const DOW = "일월화수목금토";
 
 const state = {
@@ -127,6 +127,7 @@ onAuthStateChanged(auth, (user) => {
   state.unsubs = [];
   state.days.clear();
   state.meta = null;
+  ai.lines = []; ai.history = []; ai.account = null;
   $("loading").hidden = true;
   if (!user) {
     state.uid = null;
@@ -153,6 +154,7 @@ onAuthStateChanged(auth, (user) => {
     switchFamily(d.exists() ? d.data().familyId : null);
   }));
   state.unsubs.push(() => switchFamily(null));
+  state.unsubs.push(aiWatchAccount(user.uid));
   state.unsubs.push(onSnapshot(doc(db, "users", user.uid, "meta", "main"), (d) => {
     if (d.exists() && !d.metadata.hasPendingWrites) {
       try { state.meta = JSON.parse(d.data().json); } catch { /* ignore */ }
@@ -196,7 +198,7 @@ function render() {
 }
 function renderTab() {
   ({ family: renderFamily, day: renderDay, week: renderWeek, month: renderMonth, notebook: renderNotebook,
-    compass: renderCompass, recurring: renderRecurring })[state.tab]();
+    compass: renderCompass, recurring: renderRecurring, ai: renderAi })[state.tab]();
 }
 
 function renderDay() {
@@ -1142,3 +1144,423 @@ $("routine-manage").addEventListener("click", (e) => {
     });
   }
 });
+
+// ---------- AI assistant (Claude) ----------
+// The key comes from this Google account's private area (users/{uid}/meta/ai, written by the
+// phone app), a key a family member shared (families/{id}/items/ai-config), or one typed here.
+const AI_MODELS = [
+  ["claude-opus-5-5", "Opus 5.5 · 가장 똑똑함 (기본)"],
+  ["claude-sonnet-5-5", "Sonnet 5.5 · 빠르고 균형 잡힘"],
+  ["claude-haiku-5-5", "Haiku 5.5 · 가장 빠르고 저렴함"],
+];
+const AI_MAX_ROUNDS = 12;
+const ai = { lines: [], history: [], busy: false, account: null, client: null, clientKey: "" };
+
+function aiKeyInfo() {
+  const local = localStorage.getItem("fp-ai-key") || "";
+  if (local) return { key: local, from: "이 PC에 입력한 키" };
+  if (ai.account?.anthropicKey) return { key: ai.account.anthropicKey, from: "폰 앱에서 저장한 키" };
+  const shared = state.familyItems.find((i) => i.id === "ai-config")?.anthropicKey;
+  if (shared) return { key: shared, from: "가족이 공유한 키" };
+  return { key: "", from: "" };
+}
+function aiModel() {
+  return localStorage.getItem("fp-ai-model") || ai.account?.model || AI_MODELS[0][0];
+}
+function aiWatchAccount(uid) {
+  return onSnapshot(doc(db, "users", uid, "meta", "ai"), (d) => {
+    ai.account = d.exists() ? d.data() : null;
+    if (state.tab === "ai") render();
+  }, () => { ai.account = null; });
+}
+
+async function aiClient(key) {
+  if (!ai.client || ai.clientKey !== key) {
+    const { Anthropic } = await import("./anthropic-sdk.js?v=19");
+    // The key belongs to this user and stays in their browser; requests go straight to Anthropic.
+    ai.client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, timeout: 5 * 60 * 1000, maxRetries: 2 });
+    ai.clientKey = key;
+  }
+  return ai.client;
+}
+
+function aiAdd(kind, text) {
+  ai.lines.push({ kind, text });
+  renderAiLog();
+}
+
+async function aiAsk(text) {
+  text = text.trim();
+  if (!text || ai.busy) return;
+  const { key } = aiKeyInfo();
+  if (!key) { aiAdd("error", "⚙ AI 설정에서 Anthropic API 키를 입력하거나, 폰 앱의 AI 설정에서 키를 한 번 저장해 주세요."); return; }
+  aiAdd("user", text);
+  ai.busy = true;
+  renderAiBusy();
+  try {
+    await aiConverse(await aiClient(key), text);
+  } catch (e) {
+    const s = e?.status;
+    let msg = "오류: " + (e?.message || e);
+    if (s === 401) msg = "API 키가 올바르지 않습니다. ⚙ AI 설정에서 확인해 주세요.";
+    else if (s === 403) msg = "이 API 키로는 이 모델을 쓸 수 없습니다. 결제 설정이나 모델을 확인해 주세요.";
+    else if (s === 429) msg = "요청이 많습니다. 잠시 후 다시 시도해 주세요.";
+    else if (s >= 500) msg = "AI 서버가 바쁩니다. 잠시 후 다시 시도해 주세요.";
+    else if (e?.name === "APIConnectionError" || e?.name === "APIConnectionTimeoutError") {
+      msg = "Anthropic 서버(api.anthropic.com)에 연결하지 못했습니다. 회사망에서 막혀 있을 수 있습니다.";
+    } else if (s) msg = `AI 오류 (${s}): ${e.message}`;
+    aiAdd("error", msg);
+  } finally {
+    ai.busy = false;
+    renderAiBusy();
+  }
+}
+
+/** One user turn: call Claude, run the tools it asks for, repeat until it answers. */
+async function aiConverse(client, text) {
+  const start = ai.history.length;
+  ai.history.push({ role: "user", content: text });
+  try {
+    for (let round = 0; round < AI_MAX_ROUNDS; round++) {
+      const res = await client.beta.messages.create({
+        model: aiModel(),
+        max_tokens: 16000,
+        system: aiSystem(),
+        messages: ai.history,
+        tools: AI_TOOLS,
+        output_config: { effort: "medium" },
+        // If a safety filter declines, let the API retry on a fallback model.
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+      });
+      ai.history.push({ role: "assistant", content: res.content });
+      for (const b of res.content) if (b.type === "text" && b.text.trim()) aiAdd("ai", b.text.trim());
+      if (res.stop_reason === "refusal") { aiAdd("error", "이 요청은 처리할 수 없다는 답을 받았습니다. 다르게 표현해 보세요."); return; }
+      const uses = res.content.filter((b) => b.type === "tool_use");
+      if (!uses.length) return;
+      const results = uses.map((u) => {
+        let r;
+        try { r = aiRunTool(u.name, u.input || {}); } catch (e) { r = { text: "도구 실행 오류: " + e.message, error: true }; }
+        if (r.action) aiAdd("action", r.action);
+        return { type: "tool_result", tool_use_id: u.id, content: r.text, ...(r.error ? { is_error: true } : {}) };
+      });
+      ai.history.push({ role: "user", content: results });
+    }
+    aiAdd("error", "작업이 길어져 여기서 멈췄습니다. 나눠서 요청해 주세요.");
+  } catch (e) {
+    // Drop the unfinished turn so the next question starts from a valid conversation.
+    ai.history.length = start;
+    throw e;
+  }
+}
+
+const AI_DATE = { type: "string", description: "날짜 yyyy-MM-dd" };
+const aiTool = (name, description, properties, required) => ({ name, description, input_schema: { type: "object", properties, required } });
+const AI_TOOLS = [
+  aiTool("search_planner", "플래너 전체(할 일, 일정, 일일 기록, 하루 반성, 가족 항목)에서 낱말로 찾는다. 결과는 날짜순 목록. 기간을 주면 그 안에서만 찾는다.", {
+    query: { type: "string", description: "찾을 낱말들 (공백으로 구분, 모두 포함된 것만)" },
+    from: { type: "string", description: "시작 날짜 yyyy-MM-dd (선택)" },
+    to: { type: "string", description: "끝 날짜 yyyy-MM-dd (선택)" },
+  }, ["query"]),
+  aiTool("get_days", "기간(최대 31일)의 날마다 할 일(id·우선순위·상태 포함), 일정, 루틴 체크, 일일 기록 전문, 하루 반성, 가족 일정을 가져온다.",
+    { from: AI_DATE, to: AI_DATE }, ["from", "to"]),
+  aiTool("add_task", "할 일을 추가한다. priority는 A(반드시), B(해야 할), C(하면 좋은).", {
+    date: AI_DATE, priority: { type: "string", enum: ["A", "B", "C"], description: "A, B, C 중 하나" }, text: { type: "string", description: "할 일 내용" },
+  }, ["date", "priority", "text"]),
+  aiTool("add_appointment", "시간이 정해진 일정을 추가한다.", {
+    date: AI_DATE, time: { type: "string", description: "시각 HH:mm (24시간)" }, title: { type: "string", description: "일정 내용" },
+  }, ["date", "time", "title"]),
+  aiTool("append_note", "그날 일일 기록 끝에 글을 덧붙인다. checklist가 true면 각 줄을 나중에 체크할 ☐ 항목으로 넣는다.", {
+    date: AI_DATE, text: { type: "string", description: "덧붙일 글 (여러 줄 가능)" }, checklist: { type: "boolean", description: "줄마다 ☐ 체크 항목으로 넣을지" },
+  }, ["date", "text"]),
+  aiTool("set_task_status", "할 일 상태를 바꾼다. task_id는 get_days에서 본 id.", {
+    task_id: { type: "integer", description: "할 일 id" },
+    status: { type: "string", enum: ["OPEN", "DONE", "IN_PROGRESS", "DELEGATED", "DELETED"], description: "새 상태" },
+  }, ["task_id", "status"]),
+  aiTool("forward_task", "할 일을 다른 날로 이월한다(원래 날에는 → 표시가 남는다).",
+    { task_id: { type: "integer", description: "할 일 id" }, to_date: AI_DATE }, ["task_id", "to_date"]),
+  aiTool("add_family_item", "가족과 함께 보는 항목을 추가한다(가족 공유가 연결된 경우만). type: task(가족 할 일), event(가족 일정), shop(장보기·메모). assignee는 가족 구성원 이름 또는 '같이'.", {
+    type: { type: "string", enum: ["task", "event", "shop"], description: "항목 종류" },
+    text: { type: "string", description: "내용" },
+    date: { type: "string", description: "event일 때 날짜 yyyy-MM-dd" },
+    time: { type: "string", description: "event일 때 시각 HH:mm (종일이면 비움)" },
+    assignee: { type: "string", description: "담당: 가족 이름 또는 '같이'" },
+  }, ["type", "text"]),
+];
+
+const validDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parse(s)) === s;
+function validTime(s) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "").trim());
+  return m && +m[1] < 24 && +m[2] < 60 ? `${pad(+m[1])}:${m[2]}` : null;
+}
+function findTask(id) {
+  for (const [date, d] of state.days) {
+    const t = (d.tasks || []).find((x) => x.id === id);
+    if (t) return { date, task: t };
+  }
+  return null;
+}
+const FAM_TYPES = ["task", "event", "shop"];
+
+function aiRunTool(name, input) {
+  const str = (k) => String(input[k] ?? "").trim();
+  const err = (text) => ({ text, error: true });
+  switch (name) {
+    case "search_planner": return { text: aiSearch(str("query"), str("from"), str("to")) };
+    case "get_days": {
+      const from = str("from"); let to = str("to");
+      if (!validDate(from) || !validDate(to)) return err("날짜 형식이 잘못되었습니다");
+      if (to < from) return err("to가 from보다 앞입니다");
+      if (to > addDays(from, 30)) to = addDays(from, 30);
+      const out = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) out.push(aiDescribeDay(d));
+      return { text: out.join("\n\n") };
+    }
+    case "add_task": {
+      const date = str("date"); const text = str("text");
+      if (!validDate(date)) return err("날짜 형식이 잘못되었습니다");
+      if (!text) return err("내용이 비었습니다");
+      const p = "ABC".includes(str("priority").toUpperCase()[0] || "-") ? str("priority").toUpperCase()[0] : "B";
+      addTaskTo(date, p, text);
+      render();
+      return { text: "추가함", action: `✓ 할 일 추가 · ${label(date)} ${p} ${text}` };
+    }
+    case "add_appointment": {
+      const date = str("date"); const time = validTime(input.time); const title = str("title");
+      if (!validDate(date)) return err("날짜 형식이 잘못되었습니다");
+      if (!time) return err("시각은 HH:mm 형식이어야 합니다");
+      if (!title) return err("내용이 비었습니다");
+      const day = getDay(date);
+      day.appointments.push({ id: newId(), date, time, title });
+      saveDay(date, day);
+      render();
+      return { text: "추가함", action: `✓ 일정 추가 · ${label(date)} ${time} ${title}` };
+    }
+    case "append_note": {
+      const date = str("date"); const text = str("text");
+      if (!validDate(date)) return err("날짜 형식이 잘못되었습니다");
+      if (!text) return err("내용이 비었습니다");
+      const lines = input.checklist === true
+        ? text.split("\n").filter((l) => l.trim()).map((l) => "☐ " + l.trim().replace(/^☐/, "").replace(/^-/, "").trim()).join("\n")
+        : text;
+      const day = getDay(date);
+      day.note = day.note.trim() ? day.note.trimEnd() + "\n" + lines : lines;
+      saveDay(date, day);
+      render();
+      return { text: "덧붙임", action: `✓ 기록에 추가 · ${label(date)}` };
+    }
+    case "set_task_status": {
+      const status = str("status");
+      if (!STATUS[status] || status === "FORWARDED") return err("상태 값이 잘못되었습니다");
+      const found = findTask(Number(input.task_id));
+      if (!found) return err("그 id의 할 일이 없습니다");
+      const day = getDay(found.date);
+      const t = day.tasks.find((x) => x.id === found.task.id);
+      t.status = status;
+      saveDay(found.date, day);
+      render();
+      return { text: "바꿈", action: `✓ ${t.text} → ${STATUS[status].label}` };
+    }
+    case "forward_task": {
+      const to = str("to_date");
+      if (!validDate(to)) return err("날짜 형식이 잘못되었습니다");
+      const found = findTask(Number(input.task_id));
+      if (!found) return err("그 id의 할 일이 없습니다");
+      if (to === found.date) return err("같은 날로는 이월할 수 없습니다");
+      const day = getDay(found.date);
+      const t = day.tasks.find((x) => x.id === found.task.id);
+      forwardTask(day, found.date, t, to);
+      saveDay(found.date, day);
+      render();
+      return { text: "이월함", action: `✓ 이월 · ${t.text} → ${label(to)}` };
+    }
+    case "add_family_item": {
+      if (!state.family) return err("가족 공유가 연결되어 있지 않습니다");
+      const type = str("type"); const text = str("text");
+      if (!FAM_TYPES.includes(type)) return err("type이 잘못되었습니다");
+      if (!text) return err("내용이 비었습니다");
+      const who = str("assignee");
+      const assignee = state.family.members.find((u) => famName(u) === who) || "";
+      let date = ""; let time = "";
+      if (type === "event") {
+        date = str("date");
+        if (!validDate(date)) return err("가족 일정에는 날짜가 필요합니다");
+        if (str("time")) { time = validTime(input.time); if (!time) return err("시각은 HH:mm 형식이어야 합니다"); }
+      }
+      famAdd(type, text, assignee, date, time);
+      const kind = { event: "가족 일정", shop: "장보기", task: "가족 할 일" }[type];
+      return { text: "추가함", action: `✓ ${kind} 추가${date ? ` · ${label(date)} ${time || "종일"}` : ""} · ${text} (${famWho(assignee)})` };
+    }
+    default: return err("알 수 없는 도구: " + name);
+  }
+}
+
+function aiSearch(query, from, to) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return "찾을 낱말이 없습니다";
+  const hit = (s) => { const low = String(s || "").toLowerCase(); return words.every((w) => low.includes(w)); };
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+  const found = [];
+  for (const [date, d] of state.days) {
+    if (!inRange(date)) continue;
+    const lb = labels(d.tasks || []);
+    for (const t of d.tasks || []) if (hit(t.text)) found.push([date, `[할 일 ${lb[t.id]} ${STATUS[t.status]?.label || t.status} id=${t.id}] ${t.text}`]);
+    for (const a of d.appointments || []) if (hit(a.title)) found.push([date, `[일정 ${a.time}] ${a.title}`]);
+    for (const line of String(d.note || "").split("\n")) if (hit(line)) found.push([date, `[기록] ${line.trim()}`]);
+    const r = d.reflection || {};
+    for (const [k, v] of [["잘한 점", r.good], ["아쉬운 점", r.improve], ["내일을 위해", r.tomorrow]]) if (hit(v)) found.push([date, `[반성·${k}] ${String(v).trim()}`]);
+  }
+  for (const i of state.familyItems) {
+    if (!FAM_TYPES.includes(i.type) || !hit(i.text) || (i.date && !inRange(i.date))) continue;
+    found.push([i.date || "(날짜 없음)", `[가족 ${i.type}${i.done ? " 완료" : ""}] ${i.text}`]);
+  }
+  if (!found.length) return `'${query}'와 맞는 내용이 없습니다`;
+  found.sort((a, b) => b[0].localeCompare(a[0]));
+  const shown = found.slice(0, 60).map(([d, s]) => `${d} ${s}`).join("\n");
+  return found.length > 60 ? `${shown}\n… 외 ${found.length - 60}건 (기간을 좁혀 다시 찾아보세요)` : shown;
+}
+
+function aiDescribeDay(date) {
+  const d = getDay(date);
+  const out = [`## ${label(date)} (${date})`];
+  const goals = Object.fromEntries((state.meta?.goals || []).map((g) => [g.id, g.title]));
+  const tasks = sorted(d.tasks);
+  if (tasks.length) {
+    const lb = labels(d.tasks);
+    out.push("할 일:");
+    for (const t of tasks) {
+      let s = `- id=${t.id} ${lb[t.id]} [${STATUS[t.status]?.label || t.status}] ${t.text}`;
+      if (t.delegatedTo) s += ` (위임: ${t.delegatedTo})`;
+      if (t.forwardedFrom) s += ` (${t.forwardedFrom}부터 이월)`;
+      if (t.goalId && goals[t.goalId]) s += ` (목표: ${goals[t.goalId]})`;
+      if (t.recurringId) s += " (반복)";
+      out.push(s);
+    }
+  }
+  const appts = [...d.appointments].sort((a, b) => a.time.localeCompare(b.time));
+  if (appts.length) out.push("일정:", ...appts.map((a) => `- ${a.time} ${a.title}`));
+  const rts = routinesOn(date);
+  if (rts.length) {
+    const done = new Set(d.routine || []);
+    out.push(`루틴 ${rts.filter((r) => done.has(r.id)).length}/${rts.length}: ` + rts.map((r) => (done.has(r.id) ? "✓" : "☐") + r.text).join(", "));
+  }
+  const fev = state.familyItems.filter((i) => i.type === "event" && i.date === date).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  if (fev.length) out.push("가족 일정:", ...fev.map((i) => `- ${i.time || "종일"} ${i.text} (담당: ${famWho(i.assignee)})`));
+  if (d.note.trim()) out.push("일일 기록:", d.note.trim());
+  const r = d.reflection;
+  if (r.good || r.improve || r.tomorrow) out.push(`하루 반성: 잘한 점: ${r.good} / 아쉬운 점: ${r.improve} / 내일을 위해: ${r.tomorrow}`);
+  if (out.length === 1) out.push("(기록 없음)");
+  return out.join("\n");
+}
+
+function aiSystem() {
+  const today = iso(new Date());
+  const meta = getMeta();
+  const out = [`너는 사용자의 프랭클린 플래너 안에 있는 AI 비서다. 지금은 PC 웹 화면에서 대화하고 있다. 사용자는 이 플래너에 할 일, 일정, 회의·지시사항 기록, 하루 반성을 남긴다.
+
+답하는 법:
+- 한국어로 짧고 분명하게 답한다. 표나 제목 기호 대신 짧은 문장과 "• " 목록을 쓴다.
+- 기록 내용에 대한 답은 search_planner, get_days로 확인한 뒤에 한다. 확인하지 못한 것은 추측하지 말고 찾지 못했다고 말한다. 답할 때 근거가 된 날짜를 함께 적는다.
+- 할 일·일정·기록·가족 항목을 추가하거나 바꿔 달라고 하면 도구로 바로 실행하고, 무엇을 했는지 한 줄로 알린다. 날짜·시간이 분명하지 않으면 실행하기 전에 물어본다. "내일", "다음 주 화요일" 같은 말은 아래 오늘 날짜를 기준으로 계산한다.
+- 우선순위는 프랭클린 방식이다: A 반드시 해야 할 일, B 해야 할 일, C 하면 좋은 일. 말이 없으면 B로 넣는다.
+- 요약해 달라면: 핵심 내용, 아직 처리하지 않은 일(☐ 지시사항 포함), 일정 점검(여러 번 이월된 일, 기한이 가까운 목표, 겹치는 일정), 다음 행동 제안 순서로 정리한다.
+- 앞으로의 일정을 예상해 달라면: 반복 업무, 목표 기한, 남은 일, 최근 처리 속도를 보고 제안만 하고, 사용자가 좋다고 하기 전에는 추가하지 않는다.
+- 하루 반성을 도와 달라면: 오늘 기록과 할 일을 보고 잘한 점, 아쉬운 점, 내일을 위해 할 것을 짧게 제안한다. 반성 칸은 사용자가 직접 적는다.
+- 사진과 동영상은 폰에만 저장되어 웹에서는 볼 수 없다. 사진 내용을 물으면 폰 앱의 AI 비서(✨)에서 물어보라고 안내한다.`];
+  out.push(`\n오늘: ${label(today)} (${today})`);
+  const email = auth.currentUser?.email;
+  if (email) out.push(`사용자 계정: ${email}`);
+  if (state.family) {
+    out.push(`가족 공유 연결됨. 구성원: ${state.family.members.map(famName).join(", ")} (사용자 본인: ${famName(state.uid)})`);
+  }
+  const td = getDay(today);
+  const lb = labels(td.tasks);
+  const open = sorted(td.tasks).filter((t) => isOpen(t) || t.status === "DELEGATED");
+  out.push(`\n[오늘 남은 할 일 ${open.length}개]`, ...open.slice(0, 15).map((t) => `- id=${t.id} ${lb[t.id]} ${t.text}`));
+  const week = addDays(today, 7);
+  const upcoming = [];
+  for (const [date, d] of state.days) {
+    if (date >= today && date <= week) for (const a of d.appointments || []) upcoming.push(`${date} ${a.time} ${a.title}`);
+  }
+  if (upcoming.length) out.push("\n[앞으로 7일 일정]", ...upcoming.sort().slice(0, 20).map((s) => "- " + s));
+  const limit = addDays(today, -3);
+  const fwd = [];
+  const unchecked = [];
+  const monthAgo = addDays(today, -30);
+  for (const [date, d] of state.days) {
+    for (const t of d.tasks || []) {
+      if ((isOpen(t) || t.status === "DELEGATED") && t.forwardedFrom && t.forwardedFrom <= limit) fwd.push(`${date} ${t.text} (${t.forwardedFrom}부터)`);
+    }
+    if (date >= monthAgo) for (const l of String(d.note || "").split("\n")) if (l.trimStart().startsWith("☐")) unchecked.push(`${date} ${l.trim()}`);
+  }
+  if (fwd.length) out.push("\n[3일 넘게 이월되고 있는 일]", ...fwd.slice(0, 10).map((s) => "- " + s));
+  if (unchecked.length) out.push(`\n[최근 30일 확인 안 한 지시사항 ${unchecked.length}개]`, ...unchecked.sort().reverse().slice(0, 15).map((s) => "- " + s));
+  const goals = meta.goals.filter((g) => !g.done);
+  if (goals.length) out.push("\n[진행 중인 목표]", ...goals.slice(0, 15).map((g) => `- ${g.title}${g.due ? ` (기한 ${g.due})` : ""}`));
+  const rules = meta.recurring.filter((r) => r.active);
+  if (rules.length) out.push("\n[반복 업무] " + rules.map((r) => `${r.text}(${describeRule(r)})`).join(", "));
+  const fam = state.familyItems.filter((i) => i.type === "event" && i.date >= today && i.date <= addDays(today, 14))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  if (fam.length) out.push("\n[앞으로 2주 가족 일정]", ...fam.slice(0, 15).map((i) => `- ${i.date} ${i.time || "종일"} ${i.text} (담당: ${famWho(i.assignee)})`));
+  return out.join("\n");
+}
+
+// ----- AI view -----
+function aiQuickPrompts() {
+  const today = iso(new Date());
+  return [
+    ["오늘 요약", `오늘(${today}) 기록과 할 일을 요약하고, 아직 처리하지 않은 일과 다음 행동을 정리해 줘.`],
+    ["하루 반성 도움", `오늘(${today}) 한 일과 기록을 보고 하루 반성(잘한 점, 아쉬운 점, 내일을 위해)을 짧게 제안해 줘.`],
+    ["이번 주 리뷰", `이번 주(${weekStart(today)}부터 오늘까지) 한 일, 못 한 일, 여러 번 이월된 일, 목표 진행 상황을 리뷰해 줘.`],
+    ["다음 주 예상", "반복 업무, 목표 기한, 남은 일, 최근 처리 속도를 보고 다음 주 예상 일정과 우선순위를 제안해 줘. 추가는 내가 좋다고 하면 해 줘."],
+    ["확인 안 한 지시사항", "아직 체크하지 않은 ☐ 지시사항을 모두 찾아서 날짜별로 정리하고, 급해 보이는 것부터 알려 줘."],
+  ];
+}
+function renderAi() {
+  const { key, from } = aiKeyInfo();
+  $("ai-key-state").textContent = key ? `${from} 사용 중 · ${AI_MODELS.find((m) => m[0] === aiModel())?.[1] || aiModel()}` : "API 키가 없습니다 — ⚙ AI 설정";
+  $("ai-key-state").classList.toggle("error", !key);
+  $("ai-quick").innerHTML = aiQuickPrompts().map(([t], i) => `<button class="chip" data-q="${i}">${esc(t)}</button>`).join("");
+  renderAiLog();
+  renderAiBusy();
+}
+function renderAiLog() {
+  const log = $("ai-log");
+  if (!log) return;
+  log.innerHTML = ai.lines.map((l) => `<div class="ai-line ${l.kind}">${esc(l.text)}</div>`).join("") ||
+    `<p class="hint">플래너 기록을 바탕으로 요약하고, 찾고, 일정과 할 일을 넣어 드립니다.<br>
+    예: "지난달 회의에서 예산 얘기 나온 거 찾아줘", "다음 주 화요일 3시 거래처 미팅 넣어줘", "내일 A로 보고서 마감 추가"</p>`;
+  log.scrollTop = log.scrollHeight;
+}
+function renderAiBusy() {
+  $("ai-busy").hidden = !ai.busy;
+  $("ai-send").disabled = ai.busy;
+  document.querySelectorAll("#ai-quick button").forEach((b) => { b.disabled = ai.busy; });
+}
+$("ai-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("ai-input").value;
+  if (!text.trim() || ai.busy) return;
+  $("ai-input").value = "";
+  aiAsk(text);
+});
+$("ai-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ai-form").requestSubmit(); }
+});
+$("ai-quick").addEventListener("click", (e) => {
+  const i = e.target.closest("[data-q]")?.dataset.q;
+  if (i != null) aiAsk(aiQuickPrompts()[Number(i)][1]);
+});
+$("ai-reset").onclick = () => { if (ai.busy) return; ai.history = []; ai.lines = []; renderAiLog(); };
+$("ai-settings").onclick = () => {
+  const local = localStorage.getItem("fp-ai-key") || "";
+  openForm("AI 설정", [
+    { name: "key", label: ai.account?.anthropicKey ? "API 키 (폰 앱에서 저장한 키가 있어 비워 두면 그 키를 씁니다)" : "Anthropic API 키 (sk-ant-…, 이 PC 브라우저에만 저장)", type: "password", value: local },
+    { name: "model", label: "모델", type: "select", value: aiModel(), options: AI_MODELS },
+  ], (v) => {
+    const k = String(v.key || "").trim();
+    if (k) localStorage.setItem("fp-ai-key", k); else localStorage.removeItem("fp-ai-key");
+    localStorage.setItem("fp-ai-model", v.model);
+    render();
+  });
+};

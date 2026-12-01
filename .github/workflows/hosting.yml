@@ -54,7 +54,7 @@ jobs:
 
       # Only the web planner's own files are published.
       - name: Collect site files
-        run: mkdir public && cp index.html app.js style.css public/
+        run: mkdir public && cp index.html app.js style.css anthropic-sdk.js public/
 
       - name: Deploy
         run: npx --yes firebase-tools@13 deploy --only hosting --project franklin-planner-b419a --non-interactive

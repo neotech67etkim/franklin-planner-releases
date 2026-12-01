@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>프랭클린 플래너</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +17,7 @@
       <button data-tab="compass">가치·목표</button>
       <button data-tab="recurring">루틴·반복</button>
       <button data-tab="family">가족</button>
+      <button data-tab="ai">✨ AI 비서</button>
     </nav>
     <div class="account" id="account"></div>
   </header>
@@ -277,6 +278,26 @@
     </div>
   </main>
 
+  <main id="ai-view" class="page" hidden>
+    <section class="card narrow ai-card">
+      <div class="card-head">
+        <h2>✨ AI 비서</h2>
+        <span class="spacer"></span>
+        <button class="ghost small" id="ai-reset" title="대화를 비우고 새로 시작">새 대화</button>
+        <button class="ghost small" id="ai-settings">⚙ AI 설정</button>
+      </div>
+      <p class="hint" id="ai-key-state"></p>
+      <div class="nb-bar" id="ai-quick"></div>
+      <div id="ai-log" class="ai-log"></div>
+      <p class="hint" id="ai-busy" hidden>생각하는 중… (기록을 찾아보고 있어요)</p>
+      <form id="ai-form" class="ai-form">
+        <textarea id="ai-input" rows="2" placeholder="무엇이든 물어보세요. 예: 다음 주 화요일 3시 거래처 미팅 넣어줘 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+        <button class="primary" id="ai-send">보내기</button>
+      </form>
+      <p class="hint small-print">질문할 때마다 쓴 만큼 Anthropic에 요금이 나갑니다. 사진·동영상은 폰에만 있어 폰 앱의 AI 비서에서 볼 수 있습니다.</p>
+    </section>
+  </main>
+
   <dialog id="modal">
     <form method="dialog" id="modal-form">
       <h3 id="modal-title"></h3>
@@ -290,6 +311,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=18"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>

@@ -231,3 +231,19 @@ details.closed summary::before { content: "▸ "; }
 details.closed[open] summary::before { content: "▾ "; }
 .wday .rt { font-size: 12px; color: var(--muted); min-height: 17px; }
 .wg.done span { text-decoration: line-through; color: var(--muted); }
+
+/* AI assistant */
+.ai-card { display: flex; flex-direction: column; gap: 10px; }
+.ai-card .card-head .spacer { flex: 1; }
+.ai-card .card-head { gap: 8px; }
+.ai-log { min-height: 260px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.ai-line { white-space: pre-wrap; line-height: 1.55; padding: 10px 14px; border-radius: 14px; max-width: 85%; word-break: break-word; }
+.ai-line.user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
+.ai-line.ai { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.ai-line.action { align-self: flex-start; color: var(--ok); font-size: 13px; padding: 2px 6px; }
+.ai-line.error { align-self: stretch; color: var(--a); background: color-mix(in srgb, var(--a) 10%, transparent); font-size: 14px; }
+.ai-form { display: flex; gap: 8px; align-items: flex-end; }
+.ai-form textarea { flex: 1; resize: vertical; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+.ai-form button:disabled, #ai-quick button:disabled { opacity: .5; cursor: default; }
+#ai-key-state.error { color: var(--a); }
+.small-print { font-size: 12px; }
