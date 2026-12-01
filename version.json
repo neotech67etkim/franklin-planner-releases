@@ -1,5 +1,5 @@
 {
-  "versionCode": 22,
+  "versionCode": 23,
   "url": "https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk",
-  "notes": "PC 웹에서도 AI 비서 사용: 폰의 AI 설정에서 키를 저장하면 웹(✨ AI 비서 탭)에서 자동으로 같은 키를 씁니다"
+  "notes": "가족 기록 추가: 가족 탭 → 가족 기록에서 글과 사진을 올리면 가족 모두가 봅니다 (웹에서도 가능)"
 }
