@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>프랭클린 플래너</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <title>에이젠다 · AIgenda</title>
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">프랭클린 플래너</div>
+    <div class="brand">에이젠다 <span class="brand-en">AIgenda</span></div>
     <nav class="tabs" id="tabs" hidden>
       <button data-tab="day" class="active">오늘</button>
       <button data-tab="week">주간</button>
@@ -25,7 +25,8 @@
 
   <main id="login" class="login" hidden>
     <div class="login-card">
-      <h1>프랭클린 플래너</h1>
+      <h1>에이젠다 <span class="brand-en">AIgenda</span></h1>
+      <p class="tagline">말하면 정리되는 일정 — AI가 함께 챙기는 할 일·일정·기록</p>
       <p>폰 앱에서 쓰던 할 일, 일정, 기록, 하루 반성을 PC에서 보고 정리합니다.</p>
       <p class="muted">폰 앱의 ⋮ → PC 동기화에서 로그인한 구글 계정과 같은 계정으로 로그인하세요.</p>
       <button id="signin" class="primary">구글로 로그인</button>
@@ -315,7 +316,7 @@
   </main>
 
   <dialog id="appdl" class="appdl">
-    <h3>📱 프랭클린 플래너 앱 받기</h3>
+    <h3>📱 에이젠다 앱 받기</h3>
     <p class="hint" id="appdl-version">안드로이드(갤럭시) 폰용</p>
     <div class="appdl-body">
       <img src="app-qr.svg" alt="앱 다운로드 QR 코드" width="160" height="160">
@@ -346,7 +347,7 @@
       <section>
         <h4>③ 내려받은 파일 설치</h4>
         <ol>
-          <li>알림창이나 <b>내 파일 → 다운로드</b>에서 <b>FranklinPlanner.apk</b>를 누릅니다.</li>
+          <li>알림창이나 <b>내 파일 → 다운로드</b>에서 <b>AIgenda.apk</b>를 누릅니다.</li>
           <li>"출처를 알 수 없는 앱" 안내가 나오면 <b>설정 → 이 출처 허용</b>을 켜고 뒤로 돌아와 <b>설치</b>를 누릅니다.</li>
           <li>앱을 열고 ⋮ → <b>PC 동기화</b>에서 같은 구글 계정으로 로그인하면 이 화면과 연결됩니다.</li>
         </ol>
@@ -356,7 +357,7 @@
     <div class="modal-actions">
       <span class="spacer"></span>
       <button type="button" class="ghost" id="appdl-close">닫기</button>
-      <a class="primary btnlink" href="https://github.com/neotech67etkim/franklin-planner-releases/raw/main/FranklinPlanner.apk">앱 파일 내려받기 (APK)</a>
+      <a class="primary btnlink" href="https://github.com/neotech67etkim/franklin-planner-releases/raw/main/AIgenda.apk">앱 파일 내려받기 (APK)</a>
     </div>
   </dialog>
 
@@ -373,6 +374,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>

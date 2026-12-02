@@ -59,5 +59,52 @@ jobs:
       - name: Collect site files
         run: mkdir public && cp index.html app.js style.css anthropic-sdk.js app-qr.svg version.json public/
 
+      # The planner is served at aigenda.web.app; the old project address keeps working too.
+      - name: Make sure the aigenda site exists
+        run: |
+          if npx --yes firebase-tools@13 hosting:sites:get aigenda --project franklin-planner-b419a --non-interactive >/dev/null 2>&1; then
+            echo "aigenda site already exists"
+          else
+            npx --yes firebase-tools@13 hosting:sites:create aigenda --project franklin-planner-b419a --non-interactive \
+              || echo "::warning::could not create the aigenda site (the name may be taken)"
+          fi
+          if npx --yes firebase-tools@13 hosting:sites:get aigenda --project franklin-planner-b419a --non-interactive >/dev/null 2>&1; then
+            echo "AIGENDA_SITE=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Write hosting config
+        run: |
+          python3 - <<'PY'
+          import json, os
+          base = {"public": "public", "headers": [{"source": "**", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]}
+          sites = ["franklin-planner-b419a"] + (["aigenda"] if os.environ.get("AIGENDA_SITE") else [])
+          json.dump({"hosting": [dict(base, site=s) for s in sites]}, open("firebase.json", "w"), indent=2)
+          print("deploying to", sites)
+          PY
+
+      # Google sign-in only works on domains listed in Firebase Authentication.
+      - name: Allow sign-in on aigenda.web.app
+        if: env.AIGENDA_SITE == '1'
+        continue-on-error: true
+        run: |
+          gcloud auth activate-service-account --key-file="$GOOGLE_APPLICATION_CREDENTIALS" --quiet
+          TOKEN=$(gcloud auth print-access-token)
+          URL=https://identitytoolkit.googleapis.com/admin/v2/projects/franklin-planner-b419a/config
+          curl -sf -H "Authorization: Bearer $TOKEN" -H "x-goog-user-project: franklin-planner-b419a" "$URL" > cfg.json \
+            || { echo "::warning::could not read the sign-in settings; add aigenda.web.app under Authentication > Settings > Authorized domains"; exit 0; }
+          python3 - <<'PY'
+          import json
+          cfg = json.load(open("cfg.json"))
+          domains = cfg.get("authorizedDomains", [])
+          need = [d for d in ["aigenda.web.app", "aigenda.firebaseapp.com"] if d not in domains]
+          json.dump({"authorizedDomains": domains + need}, open("patch.json", "w"))
+          print("already allowed" if not need else f"adding {need}")
+          PY
+          curl -sf -X PATCH -H "Authorization: Bearer $TOKEN" -H "x-goog-user-project: franklin-planner-b419a" \
+            -H "Content-Type: application/json" -d @patch.json "$URL?updateMask=authorizedDomains" > /dev/null \
+            && echo "sign-in allowed on aigenda.web.app" \
+            || echo "::warning::could not update the sign-in settings; add aigenda.web.app under Authentication > Settings > Authorized domains"
+          rm -f cfg.json patch.json
+
       - name: Deploy
         run: npx --yes firebase-tools@13 deploy --only hosting --project franklin-planner-b419a --non-interactive
