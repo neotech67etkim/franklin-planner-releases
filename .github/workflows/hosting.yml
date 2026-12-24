@@ -11,6 +11,7 @@ on:
       - anthropic-sdk.js
       - app-qr.svg
       - version.json
+      - fonts/**
       - .github/workflows/hosting.yml
   workflow_dispatch:
 
@@ -57,7 +58,7 @@ jobs:
 
       # Only the web planner's own files are published.
       - name: Collect site files
-        run: mkdir public && cp index.html app.js style.css anthropic-sdk.js app-qr.svg version.json public/
+        run: mkdir public && cp index.html app.js style.css anthropic-sdk.js app-qr.svg version.json public/ && cp -r fonts public/
 
       # The planner is served at the first of these names that this project owns or can claim;
       # the old project address keeps working too.
