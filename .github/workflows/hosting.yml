@@ -60,25 +60,24 @@ jobs:
       - name: Collect site files
         run: mkdir public && cp index.html app.js style.css anthropic-sdk.js app-qr.svg version.json public/ && cp -r fonts public/
 
-      # The planner is served at the first of these names that this project owns or can claim;
-      # the old project address keeps working too.
-      - name: Find or create the aigenda site
+      # Main address: ai-genda.web.app. Older addresses keep serving the same files.
+      - name: Find or create the ai-genda site
         run: |
-          for site in aigenda-app aigenda-planner my-aigenda; do
-            if npx --yes firebase-tools@13 hosting:sites:get "$site" --project franklin-planner-b419a --non-interactive >/dev/null 2>&1 \
-               || npx --yes firebase-tools@13 hosting:sites:create "$site" --project franklin-planner-b419a --non-interactive; then
-              echo "using site $site"
-              echo "AIGENDA_SITE=$site" >> "$GITHUB_ENV"
-              break
-            fi
-          done
+          site=ai-genda
+          if npx --yes firebase-tools@13 hosting:sites:get "$site" --project franklin-planner-b419a --non-interactive >/dev/null 2>&1 \
+             || npx --yes firebase-tools@13 hosting:sites:create "$site" --project franklin-planner-b419a --non-interactive; then
+            echo "using site $site"
+            echo "AIGENDA_SITE=$site" >> "$GITHUB_ENV"
+          else
+            echo "::error::the name $site is not available"
+          fi
 
       - name: Write hosting config
         run: |
           python3 - <<'PY'
           import json, os
           base = {"public": "public", "headers": [{"source": "**", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]}
-          sites = ["franklin-planner-b419a"] + ([os.environ["AIGENDA_SITE"]] if os.environ.get("AIGENDA_SITE") else [])
+          sites = ["franklin-planner-b419a", "aigenda-app"] + ([os.environ["AIGENDA_SITE"]] if os.environ.get("AIGENDA_SITE") else [])
           json.dump({"hosting": [dict(base, site=s) for s in sites]}, open("firebase.json", "w"), indent=2)
           print("deploying to", sites)
           PY
